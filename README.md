@@ -1,4 +1,4 @@
-# llamacpp-rocm-nightly-boost
+# llamacpp-rocm-boost
 
 Weekly GitHub Actions build of a standalone **llama.cpp ROCm (HIP) backend for AMD RDNA4** on Windows, with the [stew675/llama-cpp-rdna-boosts](https://github.com/stew675/llama-cpp-rdna-boosts) patch set applied.
 
