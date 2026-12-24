@@ -133,8 +133,12 @@ jobs:
           $develBin = Join-Path $env:VENV 'Lib\site-packages\_rocm_sdk_devel\bin'
           $out = Join-Path $env:GITHUB_WORKSPACE 'artifact'
           $release = Get-Content (Join-Path $env:GITHUB_WORKSPACE 'rdna-boosts\release.json') -Raw | ConvertFrom-Json
-          $versionLine = (& (Join-Path $bin 'llama-server.exe') --version 2>$null | Select-Object -First 1)
-          $llamaVersion = ((($versionLine | Out-String)) -replace '.*version:\s*', '').Trim()
+          $oldEap = $ErrorActionPreference
+          $ErrorActionPreference = 'Continue'
+          $versionLine = (& (Join-Path $bin 'llama-server.exe') --version 2>&1 | Select-Object -First 1) | Out-String
+          $ErrorActionPreference = $oldEap
+          $llamaVersion = ($versionLine -replace '.*version:\s*', '').Trim()
+          if (-not $llamaVersion) { throw 'Could not read llama-server version' }
           ./scripts/package-backend.ps1 -BinDir $bin -DevelBin $develBin -OutputDir $out `
             -Version $env:BOOST_TAG -Date (Get-Date -Format yyyyMMdd) `
             -BaseCommit $env:BASE_COMMIT -ReleaseTree $release.tree `
