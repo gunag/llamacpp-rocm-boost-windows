@@ -2,14 +2,16 @@ name: Build llama.cpp RDNA4 boosts (Windows, gfx1200)
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
   schedule:
     # Every Sunday at 03:00 UTC (GitHub may delay scheduled runs under load)
     - cron: '0 3 * * 0'
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   GPU_TARGET: gfx1200

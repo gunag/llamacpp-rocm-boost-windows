@@ -21,10 +21,11 @@ Nothing version-specific is hardcoded except `gfx1200`. `GGML_HIP_RCCL=0` is use
 ## Schedule and manual runs
 
 - **Automatic**: every **Sunday at 03:00 UTC** via `on.schedule`.
-- **On push** to `main`.
 - **Manual**: GitHub repo → **Actions** → **Build llama.cpp RDNA4 boosts (Windows, gfx1200)** → **Run workflow**.
 
-Scheduled workflows only run from the default branch and GitHub may pause them after about 60 days of repository inactivity. A push or manual run re-arms them. Scheduled runs can also be delayed under GitHub load.
+Pushes to `main` do not start a build. Overlapping runs (for example a manual run while the weekly one is active) are cancelled automatically via `concurrency.cancel-in-progress`.
+
+Scheduled workflows only run from the default branch and GitHub may pause them after about 60 days of repository inactivity. A manual run re-arms them. Scheduled runs can also be delayed under GitHub load.
 
 Artifacts are kept for **30 days**.
 
@@ -83,7 +84,7 @@ In `recipe_options.json`, set the model's `llamacpp_device` to `rocm1` (or `rocm
 
 - Builds are tested on Windows with AMD ROCm 10.x wheels and RDNA4 `gfx1200`.
 - Model architecture support depends on the upstream llama.cpp commit in the resolved release + the patch set. Models needing custom out-of-tree patches (for example `loyal-6gb` with `prism.hadamard.sign_mode = explicit-post`, or `sensenova_loop` whose upstream PR is still open) will not load unless you build a separate patched backend.
-- If a scheduled run disappears, push a commit or trigger it manually.
+- If a scheduled run disappears, trigger the workflow manually.
 - If an artifact is missing, it may have passed the 30-day retention window.
 - Build logs are public under each Actions run and include the resolved tag, base commit, and patched tree.
 
