@@ -42,6 +42,8 @@ To get the latest from Actions instead:
 2. Pick a completed **Build llama.cpp RDNA4 boosts (Windows, gfx1200)** run.
 3. Under **Artifacts**, download `llama-rocm-boost-<tag>-gfx1200`.
 
+Both the Release zip and the Actions artifact unpack directly to the backend files (no nested zip).
+
 The zip contains:
 
 - `llama-server.exe`, `llama-cli.exe`, and all `ggml*`, `llama*`, `mtmd` DLLs

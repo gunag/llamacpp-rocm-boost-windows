@@ -143,12 +143,12 @@ jobs:
           ./scripts/package-backend.ps1 -BinDir $bin -DevelBin $develBin -OutputDir $out `
             -Version $env:BOOST_TAG -Date (Get-Date -Format yyyyMMdd) `
             -BaseCommit $env:BASE_COMMIT -ReleaseTree $release.tree `
-            -RocmVersion $env:ROCM_VERSION -LlamaVersion $llamaVersion
+            -RocmVersion $env:ROCM_VERSION -LlamaVersion $llamaVersion -KeepStage
 
       - uses: actions/upload-artifact@v4
         with:
           name: llama-rocm-boost-${{ steps.versions.outputs.boost_tag }}-gfx1200
-          path: artifact/*.zip
+          path: artifact/stage
           if-no-files-found: error
           retention-days: 30
 
