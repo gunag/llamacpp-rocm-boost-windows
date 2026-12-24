@@ -10,7 +10,8 @@ param(
     [Parameter(Mandatory = $true)] [string] $LlamaVersion
 )
 
-$stage = Join-Path $env:RUNNER_TEMP 'rdna-boosts-package-stage'
+$tmp = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [IO.Path]::GetTempPath() }
+$stage = Join-Path $tmp 'rdna-boosts-package-stage'
 if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 New-Item -ItemType Directory -Path $stage -Force | Out-Null
 if (-not (Test-Path $OutputDir)) { New-Item -ItemType Directory -Path $OutputDir -Force | Out-Null }

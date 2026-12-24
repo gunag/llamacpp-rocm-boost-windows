@@ -4,6 +4,12 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
+  schedule:
+    # Every Sunday at 03:00 UTC (GitHub may delay scheduled runs under load)
+    - cron: '0 3 * * 0'
+
+permissions:
+  contents: read
 
 env:
   GPU_TARGET: gfx1200
@@ -107,7 +113,8 @@ jobs:
           $env:RC = Join-Path $env:VENV 'Scripts\amdclang.exe'
           $env:PATH = (Join-Path $env:VENV 'Scripts') + ';' + $env:PATH
           Push-Location llama-cpp-upstream
-          cmake -B build -G Ninja -DGGML_HIP=ON -DGGML_HIP_RCCL=0 -DGGML_HIP_GRAPHS=ON -DGGML_NATIVE=1 "-DGPU_TARGETS=$env:GPU_TARGET" -DCMAKE_BUILD_TYPE=Release "-DCMAKE_PREFIX_PATH=$devel" -DCMAKE_AR=lib
+          $linker = Join-Path $env:VENV 'Scripts\amdlld.exe'
+          cmake -B build -G Ninja -DGGML_HIP=ON -DGGML_HIP_RCCL=0 -DGGML_HIP_GRAPHS=ON -DGGML_NATIVE=1 "-DGPU_TARGETS=$env:GPU_TARGET" -DCMAKE_BUILD_TYPE=Release "-DCMAKE_PREFIX_PATH=$devel" -DCMAKE_AR=lib "-DCMAKE_LINKER=$linker"
           if ($LASTEXITCODE -ne 0) { throw 'cmake configure failed' }
           cmake --build build --target llama-server llama-cli
           if ($LASTEXITCODE -ne 0) { throw 'build failed' }
@@ -124,7 +131,8 @@ jobs:
           $develBin = Join-Path $env:VENV 'Lib\site-packages\_rocm_sdk_devel\bin'
           $out = Join-Path $env:GITHUB_WORKSPACE 'artifact'
           $release = Get-Content (Join-Path $env:GITHUB_WORKSPACE 'rdna-boosts\release.json') -Raw | ConvertFrom-Json
-          $llamaVersion = (& (Join-Path $bin 'llama-server.exe') --version 2>&1 | Select-Object -First 1) -replace '.*version:\s*', ''
+          $versionLine = (& (Join-Path $bin 'llama-server.exe') --version 2>$null | Select-Object -First 1)
+          $llamaVersion = ((($versionLine | Out-String)) -replace '.*version:\s*', '').Trim()
           ./scripts/package-backend.ps1 -BinDir $bin -DevelBin $develBin -OutputDir $out `
             -Version $env:BOOST_TAG -Date (Get-Date -Format yyyyMMdd) `
             -BaseCommit $env:BASE_COMMIT -ReleaseTree $release.tree `
@@ -135,3 +143,4 @@ jobs:
           name: llama-rocm-boost-${{ steps.versions.outputs.boost_tag }}-gfx1200
           path: artifact/*.zip
           if-no-files-found: error
+          retention-days: 30

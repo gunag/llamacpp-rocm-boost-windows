@@ -24,7 +24,7 @@ $mt = Get-ChildItem (Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin') -
     Select-Object -First 1
 if (-not $mt) { throw 'Windows SDK mt.exe not found' }
 $mtDir = Split-Path $mt.FullName
-$mtDir | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+if ($env:GITHUB_PATH) { $mtDir | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8 }
 
 $scripts = Join-Path $VenvPath 'Scripts'
 if (-not (Test-Path $scripts)) { throw "Venv Scripts directory not found: $scripts" }
@@ -56,7 +56,7 @@ exit /b 1
 Set-Content -Path (Join-Path $scripts 'ar-wrapper.bat') -Value $arBat -Encoding ASCII
 
 # Must precede the MSVC bin directory in PATH so `lib` resolves to lib.bat.
-$scripts | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+if ($env:GITHUB_PATH) { $scripts | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8 }
 
 Write-Host "lib.exe: $libExe"
 Write-Host "mt.exe:  $($mt.FullName)"
