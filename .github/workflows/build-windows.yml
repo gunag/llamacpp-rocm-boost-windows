@@ -7,7 +7,7 @@ on:
     - cron: '0 3 * * 0'
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -151,3 +151,20 @@ jobs:
           path: artifact/*.zip
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BOOST_TAG: ${{ steps.versions.outputs.boost_tag }}
+          BASE_COMMIT: ${{ steps.versions.outputs.base_commit }}
+          ROCM_VERSION: ${{ steps.versions.outputs.rocm_version }}
+        run: |
+          $zip = Get-ChildItem (Join-Path $env:GITHUB_WORKSPACE 'artifact\*.zip') | Select-Object -First 1
+          if (-not $zip) { throw 'No zip artifact to publish' }
+          $date = Get-Date -Format yyyyMMdd
+          $tag = "rdna-$date-${{ github.run_number }}"
+          $title = "RDNA4 ROCm $env:BOOST_TAG ($date)"
+          $notes = "Target: gfx1200`nllama.cpp base: $env:BASE_COMMIT`nrdna-boosts: $env:BOOST_TAG`nROCm SDK: $env:ROCM_VERSION (pip wheels)`nWorkflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          gh release create $tag $zip.FullName --title $title --notes $notes
+          if ($LASTEXITCODE -ne 0) { throw 'gh release create failed' }

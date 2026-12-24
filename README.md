@@ -31,9 +31,16 @@ Artifacts are kept for **30 days**.
 
 ## Downloading a build
 
+Each successful workflow run also publishes a **GitHub Release** tagged
+`rdna-<YYYYMMDD>-<run_number>` with the zip attached, so you can download it
+publicly from the **Releases** tab without signing in. A copy is also uploaded
+as an Actions artifact (30-day retention).
+
+To get the latest from Actions instead:
+
 1. Open the repo's **Actions** tab.
 2. Pick a completed **Build llama.cpp RDNA4 boosts (Windows, gfx1200)** run.
-3. Under **Artifacts**, download `llama-rocm-boost-<tag>-gfx1200-<YYYYMMDD>.zip`.
+3. Under **Artifacts**, download `llama-rocm-boost-<tag>-gfx1200`.
 
 The zip contains:
 
