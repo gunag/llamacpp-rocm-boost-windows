@@ -1,84 +1,141 @@
 # llamacpp-rocm-boost
 
-Weekly GitHub Actions build of a standalone **llama.cpp ROCm (HIP) backend for AMD RDNA4** on Windows, with the [stew675/llama-cpp-rdna-boosts](https://github.com/stew675/llama-cpp-rdna-boosts) patch set applied.
+Automated Windows builds of a standalone **llama.cpp ROCm (HIP) backend** for the
+**AMD Radeon RX 9060 XT (`gfx1200`)**, with the
+[stew675/llama-cpp-rdna-boosts](https://github.com/stew675/llama-cpp-rdna-boosts)
+patch set applied.
 
-This repository does **not** store llama.cpp source or compiled binaries. It stores one workflow and two helper scripts. Every run fetches fresh sources, applies the patch set, compiles a zip, and publishes it as a GitHub Actions artifact.
+This repository contains **CI configuration only**: one GitHub Actions workflow and
+two PowerShell helper scripts. It does not host llama.cpp source code, model weights,
+or compiled binaries. Each build fetches upstream llama.cpp and the rdna-boosts
+release from their own repositories, applies the patch set, compiles a Windows
+backend, and publishes the result as a GitHub Release and an Actions artifact.
 
-Target GPU: **`gfx1200` (AMD Radeon RX 9060 XT)**. This binary is compiled for `gfx1200` only; an RX 9070 / 9070 XT (`gfx1201`) needs its own build.
+This project is independent of AMD, Lemonade, ggml-org, and stew675.
 
-## What the workflow does
+## Target hardware and scope
 
-1. Resolves the latest `stew675/llama-cpp-rdna-boosts` release via GitHub API.
-2. Reads that release's `release.json` to get the upstream llama.cpp fork point, then resolves it to a full SHA.
-3. Resolves the latest ROCm SDK version from AMD's `whl-next` Python index.
-4. Creates a Python venv, installs `rocm==<version>` plus `rocm-sdk-*` and `cmake`/`ninja`, then expands the ROCm devel tree.
-5. Fetches llama.cpp at the resolved base, clones the patch release at its tag, and applies the patches with `scripts/apply-all.sh` (`git am`). The resulting tree is verified against `release.json`.
-6. Builds `llama-server.exe` and `llama-cli.exe` with AMD clang + Ninja (`GGML_HIP=ON`, `GPU_TARGETS=gfx1200`, `GGML_HIP_RCCL=0`, HIP graphs on).
-7. Packages the binaries plus the required ROCm runtime DLL/kernel folders and a `build-info.txt` into a zip and uploads it as an artifact.
+| Item | Value |
+|---|---|
+| GPU target | `gfx1200` (Radeon RX 9060 XT) |
+| Operating system | Windows x64 (tested on Windows 11) |
+| Backend | ROCm / HIP via AMD ROCm Python wheels |
+| Runtime libraries | Bundled with the archive |
+| Upstream source | [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp), commit from the resolved rdna-boosts `release.json` |
+| Patch set | [stew675/llama-cpp-rdna-boosts](https://github.com/stew675/llama-cpp-rdna-boosts), latest published release |
 
-Nothing version-specific is hardcoded except `gfx1200`. `GGML_HIP_RCCL=0` is used because AMD's ROCm pip wheels do not ship rccl; single-GPU use is fully supported.
+The binary is compiled for `gfx1200` only. RX 9070 / 9070 XT (`gfx1201`), RDNA3, and
+other GPUs require a separate build with the matching `GPU_TARGETS`.
+
+CI compiles on GitHub-hosted `windows-latest` runners and does **not** execute GPU
+inference tests. Runtime validation is performed separately on RX 9060 XT hardware.
+
+## How the build works
+
+The workflow resolves its inputs at run time; no release version is hardcoded.
+
+1. Resolve the latest published `stew675/llama-cpp-rdna-boosts` release tag via the GitHub API.
+2. Read that release's `release.json` for the upstream llama.cpp fork point, and resolve it to a full commit SHA.
+3. Resolve the latest `rocm` package version from AMD's `whl-next` Python package index.
+4. Create a Python 3.12 virtual environment, install `rocm`, `rocm-sdk-*`, `cmake`, and `ninja`, then expand the ROCm devel tree.
+5. Fetch llama.cpp at the resolved base and clone the rdna-boosts tag.
+6. Apply the patch set using `scripts/apply-all.sh` (`git am`, not `git apply`) and verify the resulting git tree hash against `release.json`.
+7. Configure and build `llama-server.exe` and `llama-cli.exe` with AMD clang and Ninja:
+   `GGML_HIP=ON`, `GPU_TARGETS=gfx1200`, `GGML_HIP_GRAPHS=ON`, `GGML_HIP_RCCL=0`.
+8. Package the binaries, minimal ROCm runtime, and `build-info.txt` into a zip.
+9. Upload the package as an Actions artifact and publish a GitHub Release.
+
+`GGML_HIP_RCCL=0` is required because AMD's ROCm Python wheels do not ship rccl.
+Single-GPU inference is fully supported. Multi-GPU RCCL-dependent communication
+paths are excluded; some internal all-reduce paths remain available.
+
+Python 3.12 and `gfx1200` are the only fixed build inputs.
 
 ## Schedule and manual runs
 
-- **Automatic**: every **Sunday at 03:00 UTC** via `on.schedule`.
-- **Manual**: GitHub repo → **Actions** → **Build llama.cpp RDNA4 boosts (Windows, gfx1200)** → **Run workflow**.
+- **Weekly**: every Sunday at 03:00 UTC (`on.schedule`).
+- **Manual**: Actions -> **Build llama.cpp RDNA4 boosts (Windows, gfx1200)** -> **Run workflow**.
 
-Pushes to `main` do not start a build. Overlapping runs (for example a manual run while the weekly one is active) are cancelled automatically via `concurrency.cancel-in-progress`.
+Pushes to `main` do not trigger builds. `concurrency.cancel-in-progress` cancels
+overlapping runs of the same workflow.
 
-Scheduled workflows only run from the default branch and GitHub may pause them after about 60 days of repository inactivity. A manual run re-arms them. Scheduled runs can also be delayed under GitHub load.
-
-Artifacts are kept for **30 days**.
+Scheduled workflows run only from the default branch. GitHub may delay scheduled
+runs under load and may disable them after roughly 60 days of repository inactivity;
+a manual run re-arms the schedule.
 
 ## Downloading a build
 
-Each successful workflow run also publishes a **GitHub Release** tagged
-`rdna-<YYYYMMDD>-<run_number>` with the zip attached, so you can download it
-publicly from the **Releases** tab without signing in. A copy is also uploaded
-as an Actions artifact (30-day retention).
+### GitHub Releases (recommended)
 
-To get the latest from Actions instead:
+Successful runs publish a release tagged `rdna-<YYYYMMDD>-<run_number>` with a
+single zip attached. Releases are public and require no GitHub sign-in.
 
-1. Open the repo's **Actions** tab.
-2. Pick a completed **Build llama.cpp RDNA4 boosts (Windows, gfx1200)** run.
-3. Under **Artifacts**, download `llama-rocm-boost-<tag>-gfx1200`.
+### Actions artifacts
 
-Both the Release zip and the Actions artifact unpack directly to the backend files (no nested zip).
+1. Open the **Actions** tab.
+2. Select a completed **Build llama.cpp RDNA4 boosts (Windows, gfx1200)** run.
+3. Under **Artifacts**, download `llama-rocm-boost-<boost-tag>-gfx1200`.
 
-The zip contains:
+Artifacts are retained for 30 days. GitHub wraps Actions artifacts in its own zip;
+the downloaded archive unpacks directly to the backend files, with no nested zip.
 
-- `llama-server.exe`, `llama-cli.exe`, and all `ggml*`, `llama*`, `mtmd` DLLs
-- minimal ROCm runtime (`amdhip64_7.dll`, `amd_comgr.dll`, `hipblas.dll`, `rocblas.dll`, `libhipblaslt.dll`, `hipblaslt\`, `rocblas\`, etc.)
-- `build-info.txt` with release tag, upstream base, tree, ROCm version and llama.cpp version
+Both the Release zip and the Actions artifact contain:
 
-## Running it
+- `llama-server.exe`, `llama-cli.exe`, and the `ggml*`, `llama*`, `mtmd` DLLs
+- minimal ROCm runtime DLLs and kernel folders (`amdhip64_7.dll`, `amd_comgr.dll`,
+  `hipblas.dll`, `rocblas.dll`, `libhipblaslt.dll`, `hipblaslt\`, `rocblas\`, and others)
+- `build-info.txt` containing the rdna-boosts tag, upstream base commit, release tree,
+  ROCm SDK version, and llama.cpp version
 
-Extract the zip, then from PowerShell:
+To identify a build after extraction:
 
 ```powershell
-$env:PATH = "C:\path\to\extracted\folder;" + $env:PATH
-.\llama-server.exe -m "C:\path\to\model.gguf" -c 131072 -ngl 999 `
-  --flash-attn on --cache-type-k q4_0 --cache-type-v q4_0 `
-  --parallel 1 -b 2048 -ub 512 --port 8080
+.\llama-server.exe --version
 ```
 
-Open `http://127.0.0.1:8080` for the web UI, or use the OpenAI-compatible API at `http://127.0.0.1:8080/v1`.
+## Running the backend
 
-With r422+ patches, a machine that has both an iGPU and the 9060 XT does **not** need `HIP_VISIBLE_DEVICES`; the RX 9060 XT appears as `rocm1`. If you hide the iGPU with `HIP_VISIBLE_DEVICES=1`, it appears as `rocm0`.
+Extract the entire archive into one folder. Keep all DLLs and subfolders together.
 
-### Useful model flags
+```powershell
+cd "C:\path\to\extracted\folder"
+.\llama-server.exe `
+  -m "C:\path\to\model.gguf" `
+  -c 65536 -ngl 999 `
+  --flash-attn on --cache-type-k q4_0 --cache-type-v q4_0 `
+  --parallel 1 -b 2048 -ub 512 `
+  --host 127.0.0.1 --port 8080
+```
 
-| Situation | Flags / env |
+Open `http://127.0.0.1:8080` for the built-in web UI, or call the OpenAI-compatible
+API at `http://127.0.0.1:8080/v1`.
+
+Notes:
+- Start with `-c 8192` or `-c 65536`, then increase once you know the model fits.
+  131072 context is possible on smaller models or with the KV window below.
+- For a multimodal model, pass its projector explicitly with `-mm "path\to\mmproj.gguf"`.
+- The RX 9060 XT appears as `ROCm1` (`--device rocm1`) when an integrated GPU is
+  also present, or `ROCm0` (`--device rocm0`) when the iGPU is hidden. With
+  rdna-boosts r422 and newer, `HIP_VISIBLE_DEVICES` is not required to avoid the
+  mixed-architecture device-table assert.
+
+### Common tuning options
+
+These are opt-in. Defaults are suitable for most single-GPU setups.
+
+| Goal | Option or environment variable |
 |---|---|
-| Long context that does not fit in VRAM | `--kv-window auto` (or `--kv-window 32768`) spills older KV to pinned RAM |
-| LLM with built-in MTP head | `--spec-type draft-mtp --spec-draft-n-max 3` (pure greedy band <= 7) |
-| MoE larger than VRAM | `-ncmoe N` offloads N expert layers to CPU; `-lme M` sets host expert budget in **GiB** |
-| MoE pinned-pool issues on Windows | `MOE_HOST_POOL_PIN=0` uses the pageable/bounce path |
-| Deep-context hipBLASLt OOM | raise `GGML_CUDA_SLAB_HEADROOM_MIB` |
-| Windows/WDDM allocation guard | `GGML_CUDA_MIN_FREE_MIB=1024` |
+| Fit a long context in limited VRAM | `--kv-window auto` or `--kv-window 32768` moves older attention KV cells to pinned system RAM |
+| Built-in MTP speculative decoding | `--spec-type draft-mtp --spec-draft-n-max 3` (depth <= 7 preserves greedy output) |
+| Reduce GPU memory for a large MoE | `-ncmoe N` offloads N expert layers to CPU; `-lme M` sets the host expert budget in **GiB** |
+| Avoid Windows HIP pinned-pool failures | `MOE_HOST_POOL_PIN=0` uses the pageable/bounce path |
+| Deep-context hipBLASLt OOM | Increase `GGML_CUDA_SLAB_HEADROOM_MIB` |
+| Windows/WDDM out-of-memory guard | `GGML_CUDA_MIN_FREE_MIB=1024` (verbose refusal before paging faults) |
 
 ## Using with Lemonade
 
-In `%USERPROFILE%\.config\lemonade\config.json`:
+To use the extracted build as Lemonade's custom ROCm backend, edit
+`%USERPROFILE%\.config\lemonade\config.json`:
 
 ```json
 "llamacpp": {
@@ -87,16 +144,44 @@ In `%USERPROFILE%\.config\lemonade\config.json`:
 }
 ```
 
-In `recipe_options.json`, set the model's `llamacpp_device` to `rocm1` (or `rocm0` if the iGPU is hidden). Do not leave a PCI bus ID such as `0000:03:00.0` there — llama.cpp cannot use that as a device name.
+In `%USERPROFILE%\.config\lemonade\recipe_options.json`, set the model's
+`llamacpp_device` to `rocm1` (or `rocm0` if the iGPU is hidden). Use the
+`ROCmN` device name, not a PCI address such as `0000:03:00.0`; llama.cpp does
+not accept PCI bus IDs as `--device` values.
 
-## Notes and troubleshooting
+Avoid leaving tuning environment variables set globally for unrelated models.
+For example, `GGML_CUDA_MIN_FREE_MIB` or `MOE_EXPERT_CACHE_MIB` intended for one
+large MoE can reduce headroom for smaller models.
 
-- Builds are tested on Windows with AMD ROCm 10.x wheels and RDNA4 `gfx1200`.
-- Model architecture support depends on the upstream llama.cpp commit in the resolved release + the patch set. Models needing custom out-of-tree patches (for example `loyal-6gb` with `prism.hadamard.sign_mode = explicit-post`, or `sensenova_loop` whose upstream PR is still open) will not load unless you build a separate patched backend.
-- If a scheduled run disappears, trigger the workflow manually.
-- If an artifact is missing, it may have passed the 30-day retention window.
-- Build logs are public under each Actions run and include the resolved tag, base commit, and patched tree.
+## Model compatibility
 
-## Credits
+Model support is determined by the upstream llama.cpp commit pinned in the
+resolved rdna-boosts release plus that patch set. Standard GGUF architectures
+supported at that commit load normally.
 
-Upstream [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp), [stew675/llama-cpp-rdna-boosts](https://github.com/stew675/llama-cpp-rdna-boosts), and AMD ROCm SDK.
+GGUFs that require out-of-tree runtime patches are **not** supported by these
+builds. Examples include models using `prism.hadamard.sign_mode = explicit-post`
+or architectures whose upstream support remains in an unmerged pull request.
+Such models need a separate, model-specific build.
+
+## Troubleshooting
+
+| Symptom | Likely cause and action |
+|---|---|
+| `cudaMalloc failed: out of memory` or KV allocation failure at load | Context, parallel slots, projector, or draft reserve exceed VRAM. Lower `-c`, use `--parallel 1`, add `--kv-window auto`, or use a smaller quant. |
+| `invalid device` | Use `rocm1` or `rocm0`, not a PCI bus ID. Run `--list-devices` to see the names visible to this build. |
+| Missing DLL error on launch | Extract the whole archive into one folder; do not copy individual executables out of it. |
+| Release zip missing | Check the **Releases** tab; Actions artifacts expire after 30 days. |
+| Weekly run did not fire | GitHub may delay or pause scheduled workflows after inactivity. Trigger a manual run from the Actions tab. |
+| Model architecture error | Check `general.architecture` in the GGUF against the upstream llama.cpp commit listed in `build-info.txt`. |
+
+## License and attribution
+
+The compiled backend combines code from:
+
+- [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp)
+- [stew675/llama-cpp-rdna-boosts](https://github.com/stew675/llama-cpp-rdna-boosts)
+- [AMD ROCm SDK](https://github.com/ROCm/ROCm)
+
+Each upstream project retains its own license and copyright. The workflow and
+helper scripts in this repository are provided as-is for building a local backend.
