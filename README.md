@@ -185,3 +185,9 @@ The compiled backend combines code from:
 
 Each upstream project retains its own license and copyright. The workflow and
 helper scripts in this repository are provided as-is for building a local backend.
+
+## AI assistance
+
+This README and the accompanying workflow and helper scripts were created and
+maintained with the assistance of AI. All build outputs are produced from the
+upstream sources listed above.
