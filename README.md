@@ -34,9 +34,14 @@ inference tests. Runtime validation is performed separately on RX 9060 XT hardwa
 
 The workflow resolves its inputs at run time; no release version is hardcoded.
 
-1. Resolve the latest published `stew675/llama-cpp-rdna-boosts` release tag via the GitHub API.
-2. Read that release's `release.json` for the upstream llama.cpp fork point, and resolve it to a full commit SHA.
-3. Resolve the latest `rocm` package version from AMD's `whl-next` Python package index.
+A lightweight `check` job runs first:
+
+1. Resolve the latest published `stew675/llama-cpp-rdna-boosts` release tag via the GitHub API and the latest `rocm` package version from AMD's `whl-next` Python package index.
+2. Compare both against the last Release published by this repository. On scheduled runs, if neither changed, the build job is skipped (no duplicate Release). Manual runs always build.
+
+When a build is needed, the `build` job:
+
+3. Read the resolved release's `release.json` for the upstream llama.cpp fork point, and resolve it to a full commit SHA.
 4. Create a Python 3.12 virtual environment, install `rocm`, `rocm-sdk-*`, `cmake`, and `ninja`, then expand the ROCm devel tree.
 5. Fetch llama.cpp at the resolved base and clone the rdna-boosts tag.
 6. Apply the patch set using `scripts/apply-all.sh` (`git am`, not `git apply`) and verify the resulting git tree hash against `release.json`.
@@ -53,11 +58,15 @@ Python 3.12 and `gfx1200` are the only fixed build inputs.
 
 ## Schedule and manual runs
 
-- **Weekly**: every Sunday at 03:00 UTC (`on.schedule`).
+- **Every two days**: at 00:00 UTC (`on.schedule`, cron `0 0 */2 * *`, odd calendar days).
+  A scheduled run only builds when the latest rdna-boosts tag or ROCm wheel version
+  differs from the last published Release; otherwise the build job is skipped.
 - **Manual**: Actions -> **Build llama.cpp RDNA4 boosts (Windows, gfx1200)** -> **Run workflow**.
+  Manual runs always build, even if upstream has not changed.
 
-Pushes to `main` do not trigger builds. `concurrency.cancel-in-progress` cancels
-overlapping runs of the same workflow.
+Because the cron uses odd calendar days, the interval across a month boundary can be
+one or three days rather than exactly 48 hours. Pushes to `main` do not trigger builds.
+`concurrency.cancel-in-progress` cancels overlapping runs of the same workflow.
 
 Scheduled workflows run only from the default branch. GitHub may delay scheduled
 runs under load and may disable them after roughly 60 days of repository inactivity;
@@ -172,7 +181,7 @@ Such models need a separate, model-specific build.
 | `invalid device` | Use `rocm1` or `rocm0`, not a PCI bus ID. Run `--list-devices` to see the names visible to this build. |
 | Missing DLL error on launch | Extract the whole archive into one folder; do not copy individual executables out of it. |
 | Release zip missing | Check the **Releases** tab; Actions artifacts expire after 30 days. |
-| Weekly run did not fire | GitHub may delay or pause scheduled workflows after inactivity. Trigger a manual run from the Actions tab. |
+| Scheduled run did not produce a build | Either no new upstream rdna-boosts / ROCm version was found (the `check` job skipped the build), or GitHub delayed/paused scheduled runs after inactivity. Trigger a manual run from the Actions tab to force a build. |
 | Model architecture error | Check `general.architecture` in the GGUF against the upstream llama.cpp commit listed in `build-info.txt`. |
 
 ## License and attribution
