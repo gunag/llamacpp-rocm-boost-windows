@@ -3,8 +3,8 @@ name: Build llama.cpp RDNA4 boosts (Windows, gfx1200)
 on:
   workflow_dispatch:
   schedule:
-    # Every Sunday at 03:00 UTC (GitHub may delay scheduled runs under load)
-    - cron: '0 3 * * 0'
+    # Every two days at 03:00 UTC (GitHub may delay scheduled runs under load)
+    - cron: '0 3 */2 * *'
 
 permissions:
   contents: write
@@ -20,17 +20,20 @@ env:
   AMD_INDEX: https://stable.repo.amd.com/rocm/whl-next/
 
 jobs:
-  build:
-    runs-on: windows-latest
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      should_build: ${{ steps.resolve.outputs.should_build }}
+      boost_tag: ${{ steps.resolve.outputs.boost_tag }}
+      base_commit: ${{ steps.resolve.outputs.base_commit }}
+      rocm_version: ${{ steps.resolve.outputs.rocm_version }}
     steps:
-      - uses: actions/checkout@v4
-
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
 
-      - name: Resolve latest versions
-        id: versions
+      - name: Resolve versions and check for new upstream release
+        id: resolve
         shell: bash
         run: |
           set -euo pipefail
@@ -52,10 +55,33 @@ jobs:
           echo "ROCm SDK: $ROCM_VER"
           echo "rocm_version=$ROCM_VER" >> "$GITHUB_OUTPUT"
 
+          LAST_INFO=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '"\(.title)\n\(.body)"' 2>/dev/null || true)
+          LAST_TAG=$(printf '%s\n' "$LAST_INFO" | sed -nE 's/^RDNA4 ROCm ([^ ]+) \(.*/\1/p' | head -n 1)
+          LAST_ROCM=$(printf '%s\n' "$LAST_INFO" | sed -nE 's/^ROCm SDK: ([^ ]+) .*/\1/p' | head -n 1)
+          echo "last built: $LAST_TAG / ROCm $LAST_ROCM"
+
+          if [ "${{ github.event_name }}" = "schedule" ] && [ "$LAST_TAG" = "$BOOST_TAG" ] && [ "$LAST_ROCM" = "$ROCM_VER" ]; then
+            echo "No new rdna-boosts or ROCm version; skipping build."
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: check
+    if: needs.check.outputs.should_build == 'true'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
       - name: Create ROCm build venv
         shell: pwsh
         env:
-          ROCM_VERSION: ${{ steps.versions.outputs.rocm_version }}
+          ROCM_VERSION: ${{ needs.check.outputs.rocm_version }}
         run: |
           python -m venv "$env:VENV"
           & "$env:VENV\Scripts\python.exe" -m pip install --upgrade pip
@@ -74,8 +100,8 @@ jobs:
       - name: Fetch pinned sources
         shell: pwsh
         env:
-          BASE_COMMIT: ${{ steps.versions.outputs.base_commit }}
-          BOOST_TAG: ${{ steps.versions.outputs.boost_tag }}
+          BASE_COMMIT: ${{ needs.check.outputs.base_commit }}
+          BOOST_TAG: ${{ needs.check.outputs.boost_tag }}
         run: |
           git config --global user.email "builder@github.actions"
           git config --global user.name "GitHub Actions"
@@ -125,9 +151,9 @@ jobs:
       - name: Package backend
         shell: pwsh
         env:
-          BOOST_TAG: ${{ steps.versions.outputs.boost_tag }}
-          BASE_COMMIT: ${{ steps.versions.outputs.base_commit }}
-          ROCM_VERSION: ${{ steps.versions.outputs.rocm_version }}
+          BOOST_TAG: ${{ needs.check.outputs.boost_tag }}
+          BASE_COMMIT: ${{ needs.check.outputs.base_commit }}
+          ROCM_VERSION: ${{ needs.check.outputs.rocm_version }}
         run: |
           $bin = Join-Path $env:GITHUB_WORKSPACE 'llama-cpp-upstream\build\bin'
           $develBin = Join-Path $env:VENV 'Lib\site-packages\_rocm_sdk_devel\bin'
@@ -147,7 +173,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: llama-rocm-boost-${{ steps.versions.outputs.boost_tag }}-gfx1200
+          name: llama-rocm-boost-${{ needs.check.outputs.boost_tag }}-gfx1200
           path: artifact/stage
           if-no-files-found: error
           retention-days: 30
@@ -156,9 +182,9 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          BOOST_TAG: ${{ steps.versions.outputs.boost_tag }}
-          BASE_COMMIT: ${{ steps.versions.outputs.base_commit }}
-          ROCM_VERSION: ${{ steps.versions.outputs.rocm_version }}
+          BOOST_TAG: ${{ needs.check.outputs.boost_tag }}
+          BASE_COMMIT: ${{ needs.check.outputs.base_commit }}
+          ROCM_VERSION: ${{ needs.check.outputs.rocm_version }}
         run: |
           $zip = Get-ChildItem (Join-Path $env:GITHUB_WORKSPACE 'artifact\*.zip') | Select-Object -First 1
           if (-not $zip) { throw 'No zip artifact to publish' }
