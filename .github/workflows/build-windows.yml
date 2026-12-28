@@ -3,8 +3,8 @@ name: Build llama.cpp RDNA4 boosts (Windows, gfx1200)
 on:
   workflow_dispatch:
   schedule:
-    # Every two days at 03:00 UTC (GitHub may delay scheduled runs under load)
-    - cron: '0 3 */2 * *'
+    # Every two days at 00:00 UTC (GitHub may delay scheduled runs under load)
+    - cron: '0 0 */2 * *'
 
 permissions:
   contents: write
